@@ -4,13 +4,17 @@ export interface ChatRequest {
 
 export interface Citation {
   documentId: string;
-  title: string;
+  documentTitle: string;
   snippet?: string;
+  path?: string;
+  rank?: number;
 }
+
+export type ChatResultStatus = 'answered' | 'partial' | 'no_context' | 'error';
 
 export interface ChatMeta {
   latencyMs: number;
-  resultStatus: string;
+  resultStatus: ChatResultStatus;
 }
 
 export interface ChatResponse {

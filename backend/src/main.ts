@@ -1,8 +1,18 @@
 import { app } from './app';
 import { loadConfig } from './config';
+import { initDatabase } from './db';
 
-const { port } = loadConfig();
+const config = loadConfig();
 
-app.listen(port, () => {
-  process.stdout.write(`Backend listening on port ${port}\n`);
-});
+initDatabase(config)
+  .then(() => {
+    app.listen(config.port, () => {
+      process.stdout.write(`Backend listening on port ${config.port}\n`);
+    });
+  })
+  .catch((err: unknown) => {
+    process.stderr.write(
+      `Database startup failed: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+    process.exit(1);
+  });

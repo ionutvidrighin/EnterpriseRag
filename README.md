@@ -47,7 +47,7 @@ If you change code in `shared/`, rebuild it (`npm run build -w @enterprise-rag/s
 ## Repository layout
 
 - `shared/` - shared types and utilities (`@enterprise-rag/shared`, built to `dist/`)
-- `backend/` - Node.js + TypeScript + Express API (see [backend/README.md](backend/README.md))
+- `backend/` - Node.js + TypeScript + Express API (see [backend/README.md](backend/README.md); requires PostgreSQL with pgvector, setup in its Database section)
 - `frontend/` - React + TypeScript (Vite) app
 - `infra/` - deployment assets (populated in a later story)
 - `docs/` - PRD, architecture and project documentation

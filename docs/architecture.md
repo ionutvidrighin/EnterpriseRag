@@ -110,7 +110,7 @@ This section defines the **authoritative technology choices** for EnterpriseRAG.
 | Backend language/runtime    | Node.js                                     | Suggested: 20.x LTS                                                             |
 | Backend framework           | Express or Fastify                          | Lightweight HTTP framework; final choice can be made at implementation time     |
 | Auth integration            | Microsoft Entra ID (OIDC)                   | For SSO and mapping to SharePoint permissions                                   |
-| Primary database            | PostgreSQL                                  | Suggested: 16.x; single DB for operational data                                 |
+| Primary database            | PostgreSQL                                  | Suggested: 18.x; single DB for operational data                                 |
 | Vector extension            | pgvector                                    | Similarity search over embeddings                                               |
 | ORM / DB access             | Prisma or TypeORM                           | Type-safe data access; final choice to be aligned with team preference          |
 | Model runtime               | Ollama                                      | Local model runtime for embeddings and generation                               |
@@ -131,7 +131,7 @@ Open items where a specific product must still be chosen (UI library, ORM, CI sy
 
 ## Data Models*
 
-This section defines the core data entities and relationships for EnterpriseRAG. The goal is to support a single SharePoint tenant per deployment (for now), while keeping the schema extensible for future multi-tenant or multi-source scenarios. The implementation will use **PostgreSQL 16.x with pgvector** and **TypeORM** as the ORM.
+This section defines the core data entities and relationships for EnterpriseRAG. The goal is to support a single SharePoint tenant per deployment (for now), while keeping the schema extensible for future multi-tenant or multi-source scenarios. The implementation will use **PostgreSQL 18.x with pgvector** and **TypeORM** as the ORM.
 
 ### Core Entities
 
@@ -894,7 +894,7 @@ These endpoints cover the core MVP flows: chat, authentication, data source conf
 
 ## Database Schema
 
-This section translates the Data Models into a concrete PostgreSQL schema suitable for EnterpriseRAG, using **PostgreSQL 16.x** and **pgvector**. TypeORM will manage migrations, but the following DDL-style specification serves as the reference.
+This section translates the Data Models into a concrete PostgreSQL schema suitable for EnterpriseRAG, using **PostgreSQL 18.x** and **pgvector**. TypeORM will manage migrations, but the following DDL-style specification serves as the reference.
 
 > Note: DDL is illustrative; exact names and types can be adjusted during implementation while preserving the structure and relationships.
 
