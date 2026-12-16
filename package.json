@@ -18,6 +18,9 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev:backend": "npm run build -w @enterprise-rag/shared && npm run dev -w @enterprise-rag/backend",
+    "stack:up": "docker compose -f infra/docker-compose.yml --env-file infra/env/.env.frontend up -d --build",
+    "stack:down": "docker compose -f infra/docker-compose.yml --env-file infra/env/.env.frontend down",
+    "stack:logs": "docker compose -f infra/docker-compose.yml --env-file infra/env/.env.frontend logs -f",
     "dev:frontend": "npm run build -w @enterprise-rag/shared && npm run dev -w @enterprise-rag/frontend"
   },
   "devDependencies": {

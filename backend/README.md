@@ -65,7 +65,7 @@ Not implemented yet (deferred by decision). Startup writes a single line to stdo
 
 Schema is managed by TypeORM migrations (hand-written SQL, `pg` driver) in `src/db/migrations/`. TypeORM's `migrations` table is the version table. `createApp()` is DB-free; only `main.ts` connects and runs pending migrations at startup (it exits non-zero with a clear message if `DATABASE_URL` is unset or migrations fail).
 
-1. Start a local pgvector PostgreSQL (host port 5433 avoids clashing with a locally installed PostgreSQL on 5432; Story 1.5 replaces this with compose):
+1. Start a local pgvector PostgreSQL (host port 5433 avoids clashing with a locally installed PostgreSQL on 5432; the full Docker stack in `infra/` (see `infra/README.md`) is an alternative but does not publish Postgres to the host):
 
    ```
    docker run --name enterprise-rag-db -e POSTGRES_USER=enterprise_rag -e POSTGRES_PASSWORD=<local-password> -e POSTGRES_DB=enterprise_rag -p 5433:5432 -v enterprise_rag_pgdata:/var/lib/postgresql/data -d pgvector/pgvector:pg18

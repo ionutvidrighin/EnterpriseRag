@@ -1,0 +1,87 @@
+name: enterprise-rag
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    env_file: ./env/.env.postgres
+    # pg18 images keep PGDATA in a versioned subdirectory of /var/lib/postgresql
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [enterprise-rag]
+
+  backend:
+    build:
+      context: ..
+      dockerfile: infra/docker/backend.Dockerfile
+    image: enterprise-rag-backend:${BACKEND_TAG:-0.1.0}
+    env_file: ./env/.env.backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks: [enterprise-rag]
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: infra/docker/frontend.Dockerfile
+    image: enterprise-rag-frontend:${FRONTEND_TAG:-0.1.0}
+    env_file: ./env/.env.frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - '${FRONTEND_PORT:-8081}:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1/api/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [enterprise-rag]
+
+  ollama:
+    image: ollama/ollama:0.12.6
+    volumes:
+      - ollama_data:/root/.ollama
+    # No models are pulled by default. GPU passthrough (needs the NVIDIA runtime); keep commented on CPU-only hosts:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks: [enterprise-rag]
+
+networks:
+  enterprise-rag:
+
+volumes:
+  postgres_data:
+  ollama_data:
