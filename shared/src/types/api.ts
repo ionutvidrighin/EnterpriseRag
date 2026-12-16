@@ -27,6 +27,11 @@ export interface ErrorResponse {
   };
 }
 
+export interface ModuleHealth {
+  status: 'ok' | 'degraded';
+}
+
 export interface HealthResponse {
-  status: 'ok';
+  status: 'ok' | 'degraded';
+  modules?: Record<string, ModuleHealth>;
 }

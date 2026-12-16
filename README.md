@@ -4,7 +4,7 @@ Monorepo for the Enterprise RAG platform (npm workspaces).
 
 ## Prerequisites
 
-- Node.js 20 or newer (`.nvmrc` pins 20)
+- Node.js 24 (LTS), 24.15 or newer (`.nvmrc` pins 24)
 - npm (bundled with Node.js)
 
 ## Setup
@@ -47,7 +47,7 @@ If you change code in `shared/`, rebuild it (`npm run build -w @enterprise-rag/s
 ## Repository layout
 
 - `shared/` - shared types and utilities (`@enterprise-rag/shared`, built to `dist/`)
-- `backend/` - Node.js + TypeScript + Express API
+- `backend/` - Node.js + TypeScript + Express API (see [backend/README.md](backend/README.md))
 - `frontend/` - React + TypeScript (Vite) app
 - `infra/` - deployment assets (populated in a later story)
 - `docs/` - PRD, architecture and project documentation
