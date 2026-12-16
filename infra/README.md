@@ -73,6 +73,19 @@ The Postgres data volume is mounted at `/var/lib/postgresql` (PostgreSQL 18 imag
 
 Nothing is pulled by default. Models are multi-GB: `docker compose exec ollama ollama pull <model>`. GPU passthrough is a commented block in `docker-compose.yml` (needs the NVIDIA runtime).
 
+## Embeddings (Story 2.4)
+
+Ingestion embeds every chunk with BGE-M3 through Ollama. The model is not pulled by default (about 1.2 GB). For a backend running on the host (npm), publish Ollama on the loopback interface with the opt-in override (not part of the default stack):
+
+```
+cd infra
+docker compose -f docker-compose.yml -f docker-compose.ollama-host.yml up -d ollama
+docker compose exec ollama ollama pull bge-m3
+curl http://127.0.0.1:11434/api/tags
+```
+
+Then set `OLLAMA_BASE_URL=http://127.0.0.1:11434` in `backend/.env`. Inside compose the backend uses `http://ollama:11434` and needs no override. The backend tolerates Ollama being absent: extraction and chunking still succeed and the run reports the embedding failure.
+
 ## Image tags and rollback
 
 Backend and frontend images are built locally and tagged `enterprise-rag-backend:${BACKEND_TAG}` / `enterprise-rag-frontend:${FRONTEND_TAG}` (default `0.1.0`). To release a new version, set a new tag in `.env.frontend` and `up -d --build`. To roll back, set the tag back to a previously built known-good tag and run `up -d` (without `--build` to reuse the existing image); then re-check health and chat.

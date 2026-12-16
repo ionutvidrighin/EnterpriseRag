@@ -127,6 +127,33 @@ Story 2.3. After a document is extracted and persisted, `POST /api/admin/ingesti
 - A chunking failure fails only that file (`CHUNKING_FAILED`); the document row stays stored. Run responses and `ingestion_runs.log` carry `chunkCount` per item plus `totalChunks`, `chunkedDocuments` and the chunking configuration.
 - Next: Story 2.4 embeds chunks that have no embedding row (embeddings cascade-delete with their chunk); 2.5 formalises incremental re-indexing. Known risk: `query_citations.chunk_id` has no cascade, so re-chunking a document whose chunks were already cited will fail once Epic 3 records citations.
 
+## Embeddings
+
+After chunking, each document's chunks that have no embedding for the configured model are embedded with BGE-M3 through Ollama (`POST {OLLAMA_BASE_URL}/api/embed`, batched) and stored in `embeddings` (`chunk_id` unique, `embedding vector(1024)`, `model_name` = the configured tag, `dimension` = 1024). No migration: the table and its HNSW cosine index come from the initial schema.
+
+| Variable                | Default                  | Notes                                                                                                     |
+| ----------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `OLLAMA_BASE_URL`       | `http://localhost:11434` |                                                                                                           |
+| `EMBEDDING_MODEL`       | `bge-m3`                 | stored as `model_name`                                                                                    |
+| `EMBEDDING_PROVIDER`    | `ollama`                 | `fake` = deterministic, NOT semantic (rows labelled `model_name = 'fake-sha256-1024'`); never the default |
+| `EMBEDDING_BATCH_SIZE`  | 16                       | clamped 1..64                                                                                             |
+| `EMBEDDING_TIMEOUT_MS`  | 120000                   | clamped 1000..600000                                                                                      |
+| `EMBEDDING_MAX_RETRIES` | 2                        | clamped 0..5; transient errors only (backoff 500 ms, 1500 ms)                                             |
+
+Behaviour: batches are saved one by one; a failing batch marks its document `embeddingStatus: 'failed'` (`EMBEDDING_FAILED`) but extraction and chunking results stay and other documents continue. Ollama unreachable, model not pulled or a wrong vector size are systemic: embedding stops for the rest of the run (later documents are `not_attempted`, `embedding.status` is `unavailable` with `errorCode`) and the run is `partial`. Re-running embeds only the missing chunks (zero model calls when everything is embedded). Run response and `ingestion_runs.log` carry `embeddedChunks`, `skippedChunks`, `failedChunks` and `embedding { status, provider, model, dimension, errorCode? }`, never chunk text. Changing `EMBEDDING_MODEL` overwrites existing rows (one embedding per chunk). Fake rows can be removed with `DELETE FROM embeddings WHERE model_name = 'fake-sha256-1024'`.
+
+Similarity query (psql; use `<=>` so the cosine HNSW index applies):
+
+```sql
+SELECT d.path, c.chunk_index,
+       1 - (e.embedding <=> (SELECT embedding FROM embeddings WHERE chunk_id = '<id>')) AS cosine
+FROM embeddings e
+JOIN document_chunks c ON c.id = e.chunk_id
+JOIN documents d ON d.id = c.document_id
+ORDER BY e.embedding <=> (SELECT embedding FROM embeddings WHERE chunk_id = '<id>')
+LIMIT 5;
+```
+
 ## Logging
 
 Not implemented yet (deferred by decision). Startup writes a single line to stdout.

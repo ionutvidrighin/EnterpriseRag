@@ -7,6 +7,7 @@ import type {
   IngestionStore,
   RunResult,
   StoredChunkInput,
+  StoredChunkRef,
   StoredDocumentInput,
   UpsertOutcome,
 } from '../persistence/ingestion-store';
@@ -59,6 +60,12 @@ class FakeStore implements IngestionStore {
     this.chunks.set(id, chunks);
     const doc = this.docs.get(id);
     if (doc) doc.chunkedHash = hash;
+  }
+  async listChunksForEmbedding(): Promise<StoredChunkRef[]> {
+    return [];
+  }
+  async saveEmbeddings(): Promise<void> {
+    return;
   }
   async finishRun(runId: string, result: RunResult): Promise<void> {
     this.runs.set(runId, result);

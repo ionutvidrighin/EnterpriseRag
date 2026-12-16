@@ -1,13 +1,16 @@
 import type { DataSource } from 'typeorm';
 import type {
+  EmbeddingRow,
   IngestionStore,
   RunResult,
   StoredChunkInput,
+  StoredChunkRef,
   StoredDocumentInput,
   UpsertOutcome,
 } from './ingestion-store';
 
 const CHUNK_INSERT_BATCH = 200;
+const MAX_EMBEDDING_ROWS = 64;
 
 const LOCAL_SOURCE = {
   type: 'local_folder',
@@ -154,6 +157,43 @@ export class PostgresIngestionStore implements IngestionStore {
         documentId,
         chunkedHash,
       ]);
+    });
+  }
+
+  async listChunksForEmbedding(
+    sourceDbId: string,
+    sourceDocumentId: string,
+  ): Promise<StoredChunkRef[]> {
+    const rows: { id: string; content: string; embedded_model: string | null }[] =
+      await this.dataSource.query(
+        `SELECT c.id, c.content, e.model_name AS embedded_model
+         FROM document_chunks c
+         JOIN documents d ON d.id = c.document_id
+         LEFT JOIN embeddings e ON e.chunk_id = c.id
+         WHERE d.source_id = $1 AND d.source_document_id = $2
+         ORDER BY c.chunk_index`,
+        [sourceDbId, sourceDocumentId],
+      );
+    return rows.map((r) => ({ id: r.id, content: r.content, embeddedModel: r.embedded_model }));
+  }
+
+  async saveEmbeddings(rows: EmbeddingRow[]): Promise<void> {
+    if (rows.length === 0) return;
+    if (rows.length > MAX_EMBEDDING_ROWS) throw new Error('Too many embedding rows per call');
+    await this.dataSource.transaction(async (em) => {
+      const params: unknown[] = [];
+      const tuples = rows.map((r) => {
+        const base = params.length;
+        params.push(r.chunkId, `[${r.vector.join(',')}]`, r.modelName, r.dimension);
+        return `($${base + 1}, $${base + 2}::vector, $${base + 3}, $${base + 4})`;
+      });
+      await em.query(
+        `INSERT INTO embeddings (chunk_id, embedding, model_name, dimension)
+         VALUES ${tuples.join(', ')}
+         ON CONFLICT (chunk_id) DO UPDATE SET embedding = EXCLUDED.embedding,
+           model_name = EXCLUDED.model_name, dimension = EXCLUDED.dimension, created_at = NOW()`,
+        params,
+      );
     });
   }
 

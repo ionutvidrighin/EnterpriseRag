@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type {
+  EmbeddingRunInfo,
   ExtractedDocument,
   ExtractionFailureReason,
   ExtractionItem,
@@ -15,6 +16,13 @@ import type { ModuleContext } from '../module';
 import { ExtractionError, GENERIC_MESSAGES, extractText } from './extraction/text-extractor';
 import { SourceFileError, type DocumentSource } from './sources/document-source';
 import type { IngestionStore, RunResult } from './persistence/ingestion-store';
+import { embedDocumentChunks } from './embedding/embed-document-chunks';
+import {
+  EMBEDDING_DIMENSION,
+  EMBEDDING_GENERIC_MESSAGES,
+  EmbeddingError,
+  type EmbeddingProvider,
+} from './embedding/embedding-provider';
 import { chunkText, chunkingFingerprint } from './chunking/chunker';
 import { LocalFolderSource } from './sources/local-folder-source';
 
@@ -39,6 +47,7 @@ export class IngestionService {
     private readonly ctx: ModuleContext,
     source?: DocumentSource,
     private readonly store?: IngestionStore,
+    private readonly embedder?: EmbeddingProvider,
   ) {
     this.source = source ?? new LocalFolderSource(ctx.config.documentsDir);
   }
@@ -87,6 +96,10 @@ export class IngestionService {
               deactivatedDocuments: 0,
               totalChunks: 0,
               chunkedDocuments: 0,
+              embeddedChunks: 0,
+              skippedChunks: 0,
+              failedChunks: 0,
+              embedding: this.embeddingInfo('disabled'),
               note: 'Run aborted',
             },
           })
@@ -111,6 +124,12 @@ export class IngestionService {
       overlapChars: this.ctx.config.chunkOverlapChars,
     };
     const fingerprint = chunkingFingerprint(chunking);
+    const embedder = store && sourceDbId ? this.embedder : undefined;
+    let embeddingStopped: EmbeddingError | undefined;
+
+    let embeddedChunks = 0;
+    let skippedChunks = 0;
+    let failedChunks = 0;
 
     for (const file of files) {
       const base = { id: file.id, relativePath: file.relativePath, extension: file.extension };
@@ -161,6 +180,49 @@ export class IngestionService {
             chunkStatus = 'unchanged';
           }
         }
+        let embedFields: Partial<ExtractionItem> = {};
+        if (store && sourceDbId && embedder) {
+          if (embeddingStopped) {
+            embedFields = { embeddingStatus: 'not_attempted' };
+          } else {
+            try {
+              const r = await embedDocumentChunks({
+                store,
+                provider: embedder,
+                sourceDbId,
+                sourceDocumentId: file.id,
+                batchSize: this.ctx.config.embeddingBatchSize,
+                maxRetries: this.ctx.config.embeddingMaxRetries,
+              });
+              embeddedChunks += r.embedded;
+              skippedChunks += r.skipped;
+              failedChunks += r.failed;
+              if (r.error) embeddingStopped = r.error;
+              const failed = r.failed > 0;
+              embedFields = {
+                embeddingStatus: failed ? 'failed' : r.embedded > 0 ? 'embedded' : 'unchanged',
+                embeddedChunks: r.embedded,
+                failedChunks: r.failed,
+                ...(failed
+                  ? {
+                      embeddingFailureReason: 'EMBEDDING_FAILED' as const,
+                      embeddingMessage: EMBEDDING_GENERIC_MESSAGES[r.error?.code ?? 'HTTP_ERROR'],
+                    }
+                  : {}),
+              };
+            } catch {
+              // Embedding problems never turn a stored document into a failed one.
+              failedChunks += chunks.length;
+              embedFields = {
+                embeddingStatus: 'failed',
+                embeddedChunks: 0,
+                failedChunks: chunks.length,
+                embeddingFailureReason: 'EMBEDDING_FAILED',
+                embeddingMessage: EMBEDDING_GENERIC_MESSAGES.HTTP_ERROR,
+              };
+            }
+          }
+        }
         documents.push({
           id: file.id,
           name: file.name,
@@ -176,6 +238,7 @@ export class IngestionService {
           charCount: text.length,
           chunkCount: chunks.length,
           ...(chunkStatus ? { chunkStatus } : {}),
+          ...embedFields,
         });
       } catch (err) {
         const reason: ExtractionFailureReason =
@@ -214,7 +277,16 @@ export class IngestionService {
     const processedDocuments = items.length - errorCount;
     const status: RunResult['status'] =
       errorCount === 0 ? 'succeeded' : processedDocuments === 0 ? 'failed' : 'partial';
-    const finalStatus = status === 'succeeded' && note ? 'partial' : status;
+    const embeddingStatus: EmbeddingRunInfo['status'] = !embedder
+      ? 'disabled'
+      : embeddingStopped
+        ? 'unavailable'
+        : failedChunks > 0
+          ? 'partial'
+          : 'completed';
+    const embeddingDegraded = embeddingStatus === 'unavailable' || embeddingStatus === 'partial';
+    const finalStatus = status === 'succeeded' && (note || embeddingDegraded) ? 'partial' : status;
+    const embedding = this.embeddingInfo(embeddingStatus, embeddingStopped?.code);
     const totalChunks = items.reduce(
       (n, i) => n + (i.status === 'failed' ? 0 : (i.chunkCount ?? 0)),
       0,
@@ -234,6 +306,10 @@ export class IngestionService {
           deactivatedDocuments,
           totalChunks,
           chunkedDocuments,
+          embeddedChunks,
+          skippedChunks,
+          failedChunks,
+          embedding,
           chunking: { ...chunking, fingerprint },
           ...(note ? { note } : {}),
         },
@@ -253,10 +329,24 @@ export class IngestionService {
       deactivatedDocuments,
       totalChunks,
       chunkedDocuments,
+      embeddedChunks,
+      skippedChunks,
+      failedChunks,
+      embedding,
       items,
       skipped,
     };
     return { summary, documents };
+  }
+
+  private embeddingInfo(status: EmbeddingRunInfo['status'], errorCode?: string): EmbeddingRunInfo {
+    return {
+      status,
+      provider: this.embedder?.name ?? 'none',
+      model: this.embedder?.model ?? this.ctx.config.embeddingModel,
+      dimension: this.embedder?.dimension ?? EMBEDDING_DIMENSION,
+      ...(errorCode ? { errorCode } : {}),
+    };
   }
 
   /** Runs a full extraction and shapes the response: preview only, text only on request. */

@@ -13,6 +13,18 @@ export interface AppConfig {
   chunkSizeChars: number;
   /** Maximum overlap between consecutive chunks in characters (CHUNK_OVERLAP_CHARS, 0..size/2). */
   chunkOverlapChars: number;
+  /** Base URL of the Ollama runtime (OLLAMA_BASE_URL). */
+  ollamaBaseUrl: string;
+  /** Embedding model tag (EMBEDDING_MODEL, default bge-m3). */
+  embeddingModel: string;
+  /** 'ollama' (default) or 'fake' (EMBEDDING_PROVIDER=fake: deterministic, NOT semantic, demo only). */
+  embeddingProvider: 'ollama' | 'fake';
+  /** Chunks per embedding request (EMBEDDING_BATCH_SIZE, clamped 1..64, default 16). */
+  embeddingBatchSize: number;
+  /** Per-request timeout in ms (EMBEDDING_TIMEOUT_MS, clamped 1000..600000, default 120000). */
+  embeddingTimeoutMs: number;
+  /** Retries for transient embedding errors (EMBEDDING_MAX_RETRIES, clamped 0..5, default 2). */
+  embeddingMaxRetries: number;
 }
 
 // __dirname is backend/src/config (ts) or backend/dist/config (built): three levels up is the repo root.
@@ -28,6 +40,11 @@ const MAX_CHUNK_SIZE = 6000;
 const parseNonNegativeInt = (raw: string | undefined): number | undefined => {
   const v = raw?.trim();
   return v && /^\d+$/.test(v) ? Number(v) : undefined;
+};
+
+const clampInt = (raw: string | undefined, def: number, min: number, max: number): number => {
+  const v = parseNonNegativeInt(raw);
+  return v === undefined ? def : Math.min(max, Math.max(min, v));
 };
 
 const loadChunking = (env: NodeJS.ProcessEnv): { size: number; overlap: number } => {
@@ -61,5 +78,11 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): AppConfig => {
     ),
     chunkSizeChars: chunking.size,
     chunkOverlapChars: chunking.overlap,
+    ollamaBaseUrl: env.OLLAMA_BASE_URL?.trim() || 'http://localhost:11434',
+    embeddingModel: env.EMBEDDING_MODEL?.trim() || 'bge-m3',
+    embeddingProvider: env.EMBEDDING_PROVIDER?.trim().toLowerCase() === 'fake' ? 'fake' : 'ollama',
+    embeddingBatchSize: clampInt(env.EMBEDDING_BATCH_SIZE, 16, 1, 64),
+    embeddingTimeoutMs: clampInt(env.EMBEDDING_TIMEOUT_MS, 120000, 1000, 600000),
+    embeddingMaxRetries: clampInt(env.EMBEDDING_MAX_RETRIES, 2, 0, 5),
   };
 };

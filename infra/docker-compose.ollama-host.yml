@@ -1,0 +1,7 @@
+# Opt-in override (Story 2.4): publishes Ollama on the host loopback only, so a backend running
+# on the host (npm) can reach it. NOT part of the default stack.
+#   docker compose -f docker-compose.yml -f docker-compose.ollama-host.yml up -d ollama
+services:
+  ollama:
+    ports:
+      - '127.0.0.1:${OLLAMA_HOST_PORT:-11434}:11434'

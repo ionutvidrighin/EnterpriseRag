@@ -10,6 +10,7 @@ import { IngestionService } from '../ingestion-service';
 import type {
   IngestionStore,
   RunResult,
+  StoredChunkRef,
   StoredDocumentInput,
   UpsertOutcome,
 } from '../persistence/ingestion-store';
@@ -70,6 +71,12 @@ class FakeStore implements IngestionStore {
     // Chunk persistence is covered in ingestion-chunking.spec.ts.
   }
 
+  async listChunksForEmbedding(): Promise<StoredChunkRef[]> {
+    return [];
+  }
+  async saveEmbeddings(): Promise<void> {
+    return;
+  }
   async finishRun(runId: string, result: RunResult): Promise<void> {
     const run = this.runs.get(runId);
     if (run) run.result = result;

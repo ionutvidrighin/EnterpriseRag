@@ -11,6 +11,12 @@ describe('loadConfig', () => {
       maxFileSizeBytes: 50 * 1024 * 1024,
       chunkSizeChars: 1500,
       chunkOverlapChars: 200,
+      ollamaBaseUrl: 'http://localhost:11434',
+      embeddingModel: 'bge-m3',
+      embeddingProvider: 'ollama',
+      embeddingBatchSize: 16,
+      embeddingTimeoutMs: 120000,
+      embeddingMaxRetries: 2,
     });
   });
 
@@ -96,6 +102,65 @@ describe('loadConfig', () => {
     it('uses size / 2 when the default overlap no longer fits', () => {
       expect(chunking({ CHUNK_SIZE_CHARS: '300' })).toEqual([300, 150]);
       expect(chunking({ CHUNK_SIZE_CHARS: '200', CHUNK_OVERLAP_CHARS: 'x' })).toEqual([200, 100]);
+    });
+  });
+  describe('embedding settings (Story 2.4)', () => {
+    it('has defaults', () => {
+      expect(loadConfig({})).toMatchObject({
+        ollamaBaseUrl: 'http://localhost:11434',
+        embeddingModel: 'bge-m3',
+        embeddingProvider: 'ollama',
+        embeddingBatchSize: 16,
+        embeddingTimeoutMs: 120000,
+        embeddingMaxRetries: 2,
+      });
+    });
+
+    it('honours overrides', () => {
+      expect(
+        loadConfig({
+          OLLAMA_BASE_URL: ' http://x:1 ',
+          EMBEDDING_MODEL: 'other',
+          EMBEDDING_PROVIDER: 'FAKE',
+          EMBEDDING_BATCH_SIZE: '8',
+          EMBEDDING_TIMEOUT_MS: '5000',
+          EMBEDDING_MAX_RETRIES: '0',
+        }),
+      ).toMatchObject({
+        ollamaBaseUrl: 'http://x:1',
+        embeddingModel: 'other',
+        embeddingProvider: 'fake',
+        embeddingBatchSize: 8,
+        embeddingTimeoutMs: 5000,
+        embeddingMaxRetries: 0,
+      });
+    });
+
+    it('falls back for blank or non-numeric values and unknown providers', () => {
+      const c = loadConfig({
+        OLLAMA_BASE_URL: ' ',
+        EMBEDDING_MODEL: '',
+        EMBEDDING_PROVIDER: 'openai',
+        EMBEDDING_BATCH_SIZE: 'abc',
+        EMBEDDING_TIMEOUT_MS: '1.5',
+        EMBEDDING_MAX_RETRIES: '-1',
+      });
+      expect(c).toMatchObject({
+        ollamaBaseUrl: 'http://localhost:11434',
+        embeddingModel: 'bge-m3',
+        embeddingProvider: 'ollama',
+        embeddingBatchSize: 16,
+        embeddingTimeoutMs: 120000,
+        embeddingMaxRetries: 2,
+      });
+    });
+
+    it('clamps numeric values', () => {
+      expect(loadConfig({ EMBEDDING_BATCH_SIZE: '0' }).embeddingBatchSize).toBe(1);
+      expect(loadConfig({ EMBEDDING_BATCH_SIZE: '999' }).embeddingBatchSize).toBe(64);
+      expect(loadConfig({ EMBEDDING_TIMEOUT_MS: '10' }).embeddingTimeoutMs).toBe(1000);
+      expect(loadConfig({ EMBEDDING_TIMEOUT_MS: '99999999' }).embeddingTimeoutMs).toBe(600000);
+      expect(loadConfig({ EMBEDDING_MAX_RETRIES: '50' }).embeddingMaxRetries).toBe(5);
     });
   });
 });

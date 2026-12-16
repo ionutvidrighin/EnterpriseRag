@@ -107,6 +107,15 @@ export interface ExtractionItem {
   chunkCount?: number;
   /** 'chunked' when chunks were (re)written by this run, 'unchanged' when existing chunks were kept. */
   chunkStatus?: 'chunked' | 'unchanged';
+  /** Embedding outcome for this document's chunks (absent when embedding is disabled). */
+  embeddingStatus?: 'embedded' | 'unchanged' | 'failed' | 'not_attempted';
+  /** Chunks embedded by this run. */
+  embeddedChunks?: number;
+  /** Chunks whose embedding failed in this run. */
+  failedChunks?: number;
+  embeddingFailureReason?: 'EMBEDDING_FAILED';
+  /** Short generic text: no chunk content. */
+  embeddingMessage?: string;
   preview?: string;
   text?: string;
   failureReason?: ExtractionFailureReason;
@@ -117,6 +126,15 @@ export interface ExtractionItem {
 export interface IngestionRunRequest {
   mode?: 'full';
   includeText?: boolean;
+}
+
+export interface EmbeddingRunInfo {
+  status: 'completed' | 'partial' | 'unavailable' | 'disabled';
+  provider: string;
+  model: string;
+  dimension: number;
+  /** Set when status is 'unavailable': the systemic error code. */
+  errorCode?: string;
 }
 
 export interface IngestionRunSummary {
@@ -140,6 +158,13 @@ export interface IngestionRunSummary {
   totalChunks: number;
   /** Documents whose chunks were (re)written by this run. */
   chunkedDocuments: number;
+  /** Chunks embedded by this run. */
+  embeddedChunks: number;
+  /** Chunks that already had an embedding for the configured model. */
+  skippedChunks: number;
+  /** Chunks whose embedding failed (chunks not attempted after a systemic stop are not counted). */
+  failedChunks: number;
+  embedding: EmbeddingRunInfo;
   items: ExtractionItem[];
   skipped: SkippedFile[];
 }

@@ -1,4 +1,4 @@
-import type { ExtractionItem } from '@enterprise-rag/shared';
+import type { EmbeddingRunInfo, ExtractionItem } from '@enterprise-rag/shared';
 
 export type UpsertOutcome = 'created' | 'updated' | 'unchanged';
 
@@ -24,6 +24,20 @@ export interface StoredChunkInput {
   charEnd: number;
 }
 
+export interface StoredChunkRef {
+  id: string;
+  content: string;
+  /** model_name of the chunk's embedding row, or null when it has none. */
+  embeddedModel: string | null;
+}
+
+export interface EmbeddingRow {
+  chunkId: string;
+  vector: number[];
+  modelName: string;
+  dimension: number;
+}
+
 export type RunStatus = 'succeeded' | 'partial' | 'failed';
 
 export interface RunResult {
@@ -39,6 +53,10 @@ export interface RunResult {
     deactivatedDocuments: number;
     totalChunks: number;
     chunkedDocuments: number;
+    embeddedChunks: number;
+    skippedChunks: number;
+    failedChunks: number;
+    embedding: EmbeddingRunInfo;
     chunking?: { sizeChars: number; overlapChars: number; fingerprint: string };
     note?: string;
   };
@@ -66,5 +84,9 @@ export interface IngestionStore {
     chunkedHash: string,
     chunks: StoredChunkInput[],
   ): Promise<void>;
+  /** The document's chunks (ordered by chunk_index) with the model of their embedding, if any. */
+  listChunksForEmbedding(sourceDbId: string, sourceDocumentId: string): Promise<StoredChunkRef[]>;
+  /** One transaction; upserts by chunk_id (one embedding per chunk). */
+  saveEmbeddings(rows: EmbeddingRow[]): Promise<void>;
   finishRun(runId: string, result: RunResult): Promise<void>;
 }
