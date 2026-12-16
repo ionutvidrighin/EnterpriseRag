@@ -2,9 +2,12 @@ import type { DataSource } from 'typeorm';
 import type {
   IngestionStore,
   RunResult,
+  StoredChunkInput,
   StoredDocumentInput,
   UpsertOutcome,
 } from './ingestion-store';
+
+const CHUNK_INSERT_BATCH = 200;
 
 const LOCAL_SOURCE = {
   type: 'local_folder',
@@ -104,6 +107,54 @@ export class PostgresIngestionStore implements IngestionStore {
       [sourceDbId, presentIds],
     );
     return rows[0].n;
+  }
+
+  async needsChunking(
+    sourceDbId: string,
+    sourceDocumentId: string,
+    chunkedHash: string,
+  ): Promise<boolean> {
+    const rows: { chunked_hash: string | null }[] = await this.dataSource.query(
+      `SELECT chunked_hash FROM documents WHERE source_id = $1 AND source_document_id = $2`,
+      [sourceDbId, sourceDocumentId],
+    );
+    return rows.length === 0 || rows[0].chunked_hash !== chunkedHash;
+  }
+
+  async replaceChunks(
+    sourceDbId: string,
+    sourceDocumentId: string,
+    chunkedHash: string,
+    chunks: StoredChunkInput[],
+  ): Promise<void> {
+    await this.dataSource.transaction(async (em) => {
+      const docs: { id: string }[] = await em.query(
+        `SELECT id FROM documents WHERE source_id = $1 AND source_document_id = $2 FOR UPDATE`,
+        [sourceDbId, sourceDocumentId],
+      );
+      if (docs.length === 0) throw new Error('Document not found');
+      const documentId = docs[0].id;
+      await em.query(`DELETE FROM document_chunks WHERE document_id = $1`, [documentId]);
+      for (let i = 0; i < chunks.length; i += CHUNK_INSERT_BATCH) {
+        const batch = chunks.slice(i, i + CHUNK_INSERT_BATCH);
+        const params: unknown[] = [documentId];
+        const tuples = batch.map((c) => {
+          const base = params.length;
+          params.push(c.chunkIndex, c.content, c.tokenCount, c.sectionHint, c.charStart, c.charEnd);
+          return `($1, $${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+        });
+        await em.query(
+          `INSERT INTO document_chunks
+             (document_id, chunk_index, content, token_count, section_hint, char_start, char_end)
+           VALUES ${tuples.join(', ')}`,
+          params,
+        );
+      }
+      await em.query(`UPDATE documents SET chunked_hash = $2, updated_at = NOW() WHERE id = $1`, [
+        documentId,
+        chunkedHash,
+      ]);
+    });
   }
 
   async finishRun(runId: string, result: RunResult): Promise<void> {

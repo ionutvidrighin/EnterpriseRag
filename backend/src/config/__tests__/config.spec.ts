@@ -9,6 +9,8 @@ describe('loadConfig', () => {
       databaseUrl: undefined,
       documentsDir: expect.any(String),
       maxFileSizeBytes: 50 * 1024 * 1024,
+      chunkSizeChars: 1500,
+      chunkOverlapChars: 200,
     });
   });
 
@@ -55,5 +57,45 @@ describe('loadConfig', () => {
     for (const v of ['', '  ', 'abc', '0', '-5']) {
       expect(loadConfig({ INGESTION_MAX_FILE_MB: v }).maxFileSizeBytes).toBe(50 * 1024 * 1024);
     }
+  });
+
+  describe('chunking', () => {
+    const chunking = (env: Record<string, string>) => {
+      const c = loadConfig(env);
+      return [c.chunkSizeChars, c.chunkOverlapChars];
+    };
+
+    it('defaults to 1500 / 200', () => {
+      expect(chunking({})).toEqual([1500, 200]);
+    });
+
+    it('honours CHUNK_SIZE_CHARS and CHUNK_OVERLAP_CHARS', () => {
+      expect(chunking({ CHUNK_SIZE_CHARS: '1000', CHUNK_OVERLAP_CHARS: '100' })).toEqual([
+        1000, 100,
+      ]);
+      expect(chunking({ CHUNK_SIZE_CHARS: '800', CHUNK_OVERLAP_CHARS: '0' })).toEqual([800, 0]);
+    });
+
+    it('falls back to defaults for blank, non-numeric or non-integer values', () => {
+      for (const v of ['', '  ', 'abc', '1.5', '-5', '1e3']) {
+        expect(chunking({ CHUNK_SIZE_CHARS: v, CHUNK_OVERLAP_CHARS: v })).toEqual([1500, 200]);
+      }
+    });
+
+    it('clamps the size to 200..6000', () => {
+      expect(chunking({ CHUNK_SIZE_CHARS: '50' })[0]).toBe(200);
+      expect(chunking({ CHUNK_SIZE_CHARS: '999999' })[0]).toBe(6000);
+    });
+
+    it('falls back when the overlap exceeds half of the size', () => {
+      expect(chunking({ CHUNK_SIZE_CHARS: '1000', CHUNK_OVERLAP_CHARS: '501' })).toEqual([
+        1000, 200,
+      ]);
+    });
+
+    it('uses size / 2 when the default overlap no longer fits', () => {
+      expect(chunking({ CHUNK_SIZE_CHARS: '300' })).toEqual([300, 150]);
+      expect(chunking({ CHUNK_SIZE_CHARS: '200', CHUNK_OVERLAP_CHARS: 'x' })).toEqual([200, 100]);
+    });
   });
 });

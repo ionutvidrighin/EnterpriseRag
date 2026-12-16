@@ -2,6 +2,7 @@ import type { QueryRunner } from 'typeorm';
 import { migrations } from '../migrations';
 import { InitialSchema1765900000000 } from '../migrations/1765900000000-initial-schema';
 import { LocalFolderIngestion1766000000000 } from '../migrations/1766000000000-local-folder-ingestion';
+import { DocumentChunkMetadata1766100000000 } from '../migrations/1766100000000-document-chunk-metadata';
 
 const run = async (dir: 'up' | 'down'): Promise<string[]> => {
   const sql: string[] = [];
@@ -23,7 +24,7 @@ const tables = [
 
 describe('initial schema migration', () => {
   it('is registered with a stable name', () => {
-    expect(migrations).toHaveLength(2);
+    expect(migrations).toHaveLength(3);
     expect(new migrations[0]().name).toBe('InitialSchema1765900000000');
   });
 
@@ -103,5 +104,33 @@ describe('local-folder ingestion migration', () => {
     expect(all).toMatch(/DROP COLUMN IF EXISTS content_hash, DROP COLUMN IF EXISTS content_text/);
     expect(all).toMatch(/CHECK \(type = 'sharepoint'\)/);
     expect(all).not.toMatch(/DROP TABLE/);
+  });
+});
+
+const runChunk = async (dir: 'up' | 'down'): Promise<string[]> => {
+  const sql: string[] = [];
+  const qr = { query: jest.fn(async (q: string) => void sql.push(q)) } as unknown as QueryRunner;
+  await new DocumentChunkMetadata1766100000000()[dir](qr);
+  return sql;
+};
+
+describe('document chunk metadata migration', () => {
+  it('is registered third', () => {
+    expect(new migrations[2]().name).toBe('DocumentChunkMetadata1766100000000');
+  });
+
+  it('up only adds nullable columns', async () => {
+    const all = (await runChunk('up')).join('\n');
+    expect(all).toMatch(/document_chunks ADD COLUMN IF NOT EXISTS char_start INTEGER/);
+    expect(all).toMatch(/ADD COLUMN IF NOT EXISTS char_end INTEGER/);
+    expect(all).toMatch(/documents ADD COLUMN IF NOT EXISTS chunked_hash TEXT/);
+    expect(all).not.toMatch(/NOT NULL|DROP|DELETE/);
+  });
+
+  it('down drops only the three added columns', async () => {
+    const all = (await runChunk('down')).join('\n');
+    expect(all).toMatch(/DROP COLUMN IF EXISTS chunked_hash/);
+    expect(all).toMatch(/DROP COLUMN IF EXISTS char_end, DROP COLUMN IF EXISTS char_start/);
+    expect(all).not.toMatch(/DROP TABLE|DELETE/);
   });
 });

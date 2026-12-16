@@ -62,6 +62,14 @@ class FakeStore implements IngestionStore {
     return n;
   }
 
+  async needsChunking(): Promise<boolean> {
+    return true;
+  }
+
+  async replaceChunks(): Promise<void> {
+    // Chunk persistence is covered in ingestion-chunking.spec.ts.
+  }
+
   async finishRun(runId: string, result: RunResult): Promise<void> {
     const run = this.runs.get(runId);
     if (run) run.result = result;

@@ -76,7 +76,8 @@ export type ExtractionFailureReason =
   | 'FILE_TOO_LARGE'
   | 'UNREADABLE'
   | 'EXTRACTION_FAILED'
-  | 'PERSISTENCE_FAILED';
+  | 'PERSISTENCE_FAILED'
+  | 'CHUNKING_FAILED';
 
 /** In-memory extraction result, consumed in-process by the chunking story. */
 export interface ExtractedDocument {
@@ -102,6 +103,10 @@ export interface ExtractionItem {
    */
   status: 'extracted' | 'created' | 'updated' | 'unchanged' | 'failed';
   charCount?: number;
+  /** Number of chunks the document's text splits into with the run's chunking configuration. */
+  chunkCount?: number;
+  /** 'chunked' when chunks were (re)written by this run, 'unchanged' when existing chunks were kept. */
+  chunkStatus?: 'chunked' | 'unchanged';
   preview?: string;
   text?: string;
   failureReason?: ExtractionFailureReason;
@@ -131,6 +136,10 @@ export interface IngestionRunSummary {
   errorCount: number;
   /** Stored documents no longer present in the source, marked inactive by this run. */
   deactivatedDocuments: number;
+  /** Sum of chunkCount over all successfully chunked documents. */
+  totalChunks: number;
+  /** Documents whose chunks were (re)written by this run. */
+  chunkedDocuments: number;
   items: ExtractionItem[];
   skipped: SkippedFile[];
 }

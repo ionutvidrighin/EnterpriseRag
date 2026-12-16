@@ -21,6 +21,8 @@ export const GENERIC_MESSAGES: Record<ExtractionFailureReason, string> = {
   UNREADABLE: 'The file could not be read',
   EXTRACTION_FAILED: 'Text extraction failed',
   PERSISTENCE_FAILED: 'The extracted text could not be stored in the database',
+  CHUNKING_FAILED:
+    'The extracted text could not be split into chunks or the chunks could not be stored',
 };
 
 /** Maps an arbitrary parser error to a failure reason. Never exposes the raw message. */

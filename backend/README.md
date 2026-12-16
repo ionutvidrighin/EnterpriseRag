@@ -49,6 +49,7 @@ curl -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" 
 - `NODE_ENV` (default `development`)
 - `DATABASE_URL` (required to start the server; PostgreSQL DSN, e.g. `postgres://enterprise_rag:<password>@localhost:5433/enterprise_rag`)
 - `INGESTION_MAX_FILE_MB` (default `50`; largest single document that is extracted, blank/invalid/<=0 falls back to 50)
+- `CHUNK_SIZE_CHARS` (default `1500`, clamped to 200..6000) and `CHUNK_OVERLAP_CHARS` (default `200`, 0..size/2); see Chunking below
 
 Copy `backend/.env.example` to `backend/.env` (git-ignored); the `dev`, `start` and `migration:*` scripts load it via Node `--env-file-if-exists`. Exported shell variables also work.
 
@@ -111,6 +112,20 @@ Response (abridged): `{ id, source, mode, status, startedAt, completedAt, totalD
 | `EXTRACTION_FAILED` | Any other parser failure                                         |
 
 Known limitations: no OCR; no table, layout or header/footer fidelity; PDFs print page text only; no per-file timeout (a pathological PDF can hold the request open); no chunking or embeddings yet (stories 2.3/2.4); SharePoint is a later `DocumentSource` adapter. Tests use `node --experimental-vm-modules` (the `test` script sets it) because pdf.js loads its worker with a dynamic `import()`.
+
+## Chunking
+
+Story 2.3. After a document is extracted and persisted, `POST /api/admin/ingestion-runs` splits its normalised text into chunks and stores them in `document_chunks` (no new endpoint). The chunker (`src/modules/ingestion/chunking/chunker.ts`) is a pure, deterministic function.
+
+- Units: paragraphs (blank-line separated); a paragraph longer than the size falls back to sentences, then words, then hard cuts (only for a single "word" longer than the size, e.g. a long URL; surrogate pairs are never split).
+- Chunks are greedy runs of whole units, exact slices of `documents.content_text` (`content = content_text[char_start:char_end]`), at most `CHUNK_SIZE_CHARS` long. A heading never ends a chunk when text follows it.
+- Overlap: the next chunk starts at the first unit boundary at or after `previous end - CHUNK_OVERLAP_CHARS`, so the shared text is at most the overlap (often less, or 0 when a unit is larger than the overlap).
+- `section_hint`: nearest preceding heading (Markdown `#` lines, or a conservative plain-text heuristic: short single line, ALL CAPS, numbered, or Title Case); `null` before the first heading; max 200 characters. It can be wrong or null for PDF/DOCX/TXT. Page numbers are not available (the stored text no longer has page markers).
+- Configuration: `CHUNK_SIZE_CHARS` (default 1500, clamped to 200..6000) and `CHUNK_OVERLAP_CHARS` (default 200, must be 0..size/2, else the default or size/2). Blank or invalid values fall back to the defaults.
+- `token_count = ceil(characters / 4)`: an approximation, not the BGE-M3 tokenizer. The 6000-character ceiling keeps a chunk under BGE-M3's 8192-token window even at 1 token per character.
+- Re-chunking: a document is re-chunked only when its `content_hash` or the chunking fingerprint (`v1:<size>:<overlap>`) changed (`documents.chunked_hash`). Replacement (delete + insert + hash update) is one transaction per document. Chunks of deactivated documents are kept; retrieval must filter on `documents.is_active`.
+- A chunking failure fails only that file (`CHUNKING_FAILED`); the document row stays stored. Run responses and `ingestion_runs.log` carry `chunkCount` per item plus `totalChunks`, `chunkedDocuments` and the chunking configuration.
+- Next: Story 2.4 embeds chunks that have no embedding row (embeddings cascade-delete with their chunk); 2.5 formalises incremental re-indexing. Known risk: `query_citations.chunk_id` has no cascade, so re-chunking a document whose chunks were already cited will fail once Epic 3 records citations.
 
 ## Logging
 

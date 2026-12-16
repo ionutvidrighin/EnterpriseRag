@@ -15,6 +15,15 @@ export interface StoredDocumentInput {
   contentHash: string;
 }
 
+export interface StoredChunkInput {
+  chunkIndex: number;
+  content: string;
+  tokenCount: number;
+  sectionHint: string | null;
+  charStart: number;
+  charEnd: number;
+}
+
 export type RunStatus = 'succeeded' | 'partial' | 'failed';
 
 export interface RunResult {
@@ -28,6 +37,9 @@ export interface RunResult {
     items: ExtractionItem[];
     skippedCount: number;
     deactivatedDocuments: number;
+    totalChunks: number;
+    chunkedDocuments: number;
+    chunking?: { sizeChars: number; overlapChars: number; fingerprint: string };
     note?: string;
   };
 }
@@ -41,5 +53,18 @@ export interface IngestionStore {
   upsertDocument(sourceDbId: string, doc: StoredDocumentInput): Promise<UpsertOutcome>;
   /** Marks documents of the source that are not in `presentIds` as inactive; returns how many changed. */
   deactivateMissing(sourceDbId: string, presentIds: string[]): Promise<number>;
+  /** True when the document's chunked_hash differs from `chunkedHash` or is NULL (never chunked). */
+  needsChunking(
+    sourceDbId: string,
+    sourceDocumentId: string,
+    chunkedHash: string,
+  ): Promise<boolean>;
+  /** One transaction: delete the document's chunks, insert `chunks`, set documents.chunked_hash. */
+  replaceChunks(
+    sourceDbId: string,
+    sourceDocumentId: string,
+    chunkedHash: string,
+    chunks: StoredChunkInput[],
+  ): Promise<void>;
   finishRun(runId: string, result: RunResult): Promise<void>;
 }

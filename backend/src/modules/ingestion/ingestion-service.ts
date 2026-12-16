@@ -15,6 +15,7 @@ import type { ModuleContext } from '../module';
 import { ExtractionError, GENERIC_MESSAGES, extractText } from './extraction/text-extractor';
 import { SourceFileError, type DocumentSource } from './sources/document-source';
 import type { IngestionStore, RunResult } from './persistence/ingestion-store';
+import { chunkText, chunkingFingerprint } from './chunking/chunker';
 import { LocalFolderSource } from './sources/local-folder-source';
 
 const PREVIEW_CHARS = 200;
@@ -84,6 +85,8 @@ export class IngestionService {
               items: [],
               skippedCount: skipped.length,
               deactivatedDocuments: 0,
+              totalChunks: 0,
+              chunkedDocuments: 0,
               note: 'Run aborted',
             },
           })
@@ -103,14 +106,20 @@ export class IngestionService {
     const maxBytes = this.ctx.config.maxFileSizeBytes;
     const items: ExtractionItem[] = [];
     const documents: ExtractedDocument[] = [];
+    const chunking = {
+      sizeChars: this.ctx.config.chunkSizeChars,
+      overlapChars: this.ctx.config.chunkOverlapChars,
+    };
+    const fingerprint = chunkingFingerprint(chunking);
 
     for (const file of files) {
       const base = { id: file.id, relativePath: file.relativePath, extension: file.extension };
-      let stage: 'extract' | 'persist' = 'extract';
+      let stage: 'extract' | 'persist' | 'chunk' = 'extract';
       try {
         if (file.size > maxBytes) throw new SourceFileError('FILE_TOO_LARGE', 'too large');
         const buffer = await this.source.readFile(source.id, file.id, maxBytes);
         const text = await extractText(file.extension, buffer);
+        const contentHash = createHash('sha256').update(text, 'utf8').digest('hex');
         let status: ExtractionItem['status'] = 'extracted';
         if (store && sourceDbId) {
           stage = 'persist';
@@ -123,8 +132,34 @@ export class IngestionService {
             lastModifiedAtSource: new Date(file.modifiedAt),
             lastIngestedAt: new Date(),
             contentText: text,
-            contentHash: createHash('sha256').update(text, 'utf8').digest('hex'),
+            contentHash,
           });
+        }
+        stage = 'chunk';
+        const chunks = chunkText(text, chunking);
+        let chunkStatus: ExtractionItem['chunkStatus'];
+        if (store && sourceDbId) {
+          const chunkedHash = createHash('sha256')
+            .update(`${contentHash}|${fingerprint}`, 'utf8')
+            .digest('hex');
+          if (await store.needsChunking(sourceDbId, file.id, chunkedHash)) {
+            await store.replaceChunks(
+              sourceDbId,
+              file.id,
+              chunkedHash,
+              chunks.map((c) => ({
+                chunkIndex: c.index,
+                content: c.content,
+                tokenCount: c.tokenCount,
+                sectionHint: c.sectionHint,
+                charStart: c.charStart,
+                charEnd: c.charEnd,
+              })),
+            );
+            chunkStatus = 'chunked';
+          } else {
+            chunkStatus = 'unchanged';
+          }
         }
         documents.push({
           id: file.id,
@@ -135,16 +170,24 @@ export class IngestionService {
           modifiedAt: file.modifiedAt,
           text,
         });
-        items.push({ ...base, status, charCount: text.length });
+        items.push({
+          ...base,
+          status,
+          charCount: text.length,
+          chunkCount: chunks.length,
+          ...(chunkStatus ? { chunkStatus } : {}),
+        });
       } catch (err) {
         const reason: ExtractionFailureReason =
           stage === 'persist'
             ? 'PERSISTENCE_FAILED'
-            : err instanceof ExtractionError
-              ? err.reason
-              : err instanceof SourceFileError
-                ? FILE_ERROR_REASON[err.code]
-                : 'EXTRACTION_FAILED';
+            : stage === 'chunk'
+              ? 'CHUNKING_FAILED'
+              : err instanceof ExtractionError
+                ? err.reason
+                : err instanceof SourceFileError
+                  ? FILE_ERROR_REASON[err.code]
+                  : 'EXTRACTION_FAILED';
         items.push({
           ...base,
           status: 'failed',
@@ -172,6 +215,11 @@ export class IngestionService {
     const status: RunResult['status'] =
       errorCount === 0 ? 'succeeded' : processedDocuments === 0 ? 'failed' : 'partial';
     const finalStatus = status === 'succeeded' && note ? 'partial' : status;
+    const totalChunks = items.reduce(
+      (n, i) => n + (i.status === 'failed' ? 0 : (i.chunkCount ?? 0)),
+      0,
+    );
+    const chunkedDocuments = items.filter((i) => i.chunkStatus === 'chunked').length;
     const completedAt = new Date();
     if (store) {
       await store.finishRun(runId, {
@@ -184,6 +232,9 @@ export class IngestionService {
           items,
           skippedCount: skipped.length,
           deactivatedDocuments,
+          totalChunks,
+          chunkedDocuments,
+          chunking: { ...chunking, fingerprint },
           ...(note ? { note } : {}),
         },
       });
@@ -200,6 +251,8 @@ export class IngestionService {
       processedDocuments,
       errorCount,
       deactivatedDocuments,
+      totalChunks,
+      chunkedDocuments,
       items,
       skipped,
     };
