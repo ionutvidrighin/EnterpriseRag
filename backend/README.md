@@ -48,8 +48,69 @@ curl -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" 
 - `PORT` (default `8080`)
 - `NODE_ENV` (default `development`)
 - `DATABASE_URL` (required to start the server; PostgreSQL DSN, e.g. `postgres://enterprise_rag:<password>@localhost:5433/enterprise_rag`)
+- `INGESTION_MAX_FILE_MB` (default `50`; largest single document that is extracted, blank/invalid/<=0 falls back to 50)
 
 Copy `backend/.env.example` to `backend/.env` (git-ignored); the `dev`, `start` and `migration:*` scripts load it via Node `--env-file-if-exists`. Exported shell variables also work.
+
+## Document source (local folder)
+
+Discovery of ingestable documents (Story 2.1). The `DocumentSource` interface (`modules/ingestion/sources/`) has a `LocalFolderSource` implementation; a SharePoint adapter is a deferred implementation of the same interface.
+
+- `DOCUMENTS_DIR`: folder to list (default `<repo root>/documents`; relative values resolve against the working directory). In Docker it is `/data/documents`.
+- Supported extensions (case-insensitive): `pdf`, `docx`, `txt`, `md`. Hidden entries, unsupported extensions and symlinks leaving the folder are skipped and reported in `skipped`.
+- No authentication yet (Epic 5).
+
+```bash
+curl http://localhost:8080/api/admin/source-files
+```
+
+```json
+{
+  "source": {
+    "id": "local-documents",
+    "type": "local-folder",
+    "displayName": "Local documents folder"
+  },
+  "files": [
+    {
+      "id": "it/sample-it-handbook.txt",
+      "name": "sample-it-handbook.txt",
+      "relativePath": "it/sample-it-handbook.txt",
+      "size": 112,
+      "modifiedAt": "2026-12-16T10:00:00.000Z",
+      "extension": "txt"
+    }
+  ],
+  "skipped": []
+}
+```
+
+Errors (architecture error shape): `404 SOURCE_NOT_FOUND` (folder missing), `503 SOURCE_UNAVAILABLE` (not a readable directory).
+
+## Fetching documents and extracting text
+
+`POST /api/admin/ingestion-runs` reads every file listed by the document source (see above) through `DocumentSource.readFile` and extracts normalised plain text. It runs synchronously and sequentially; one failing file never stops the run. Nothing is written to PostgreSQL and nothing is logged: the text lives in memory (`IngestionService.extractAll()` returns it in-process for chunking) and the HTTP response carries a summary.
+
+Supported types and libraries: PDF (`pdf-parse`), DOCX (`mammoth`, raw text), TXT and MD (UTF-8, or UTF-16LE with a BOM; Markdown is kept as-is). Normalisation: UTF-8, BOM removed, LF line endings, control characters removed (except newline and tab), trailing whitespace trimmed, 3+ newlines collapsed to 2.
+
+Request body (optional): `{ "mode": "full", "includeText": false }`. Only `mode: "full"` is supported (else `400 VALIDATION_ERROR`). Each extracted item has `charCount` and a 200-character `preview`; the full `text` is returned only with `includeText: true` (the endpoint is unauthenticated until Epic 5, keep it off public networks).
+
+```bash
+curl -X POST http://localhost:8080/api/admin/ingestion-runs -H 'Content-Type: application/json' -d '{"includeText":false}'
+```
+
+Response (abridged): `{ id, source, mode, status, startedAt, completedAt, totalDocuments, processedDocuments, errorCount, items: [{ id, relativePath, extension, status, charCount, preview } | { id, relativePath, extension, status: "failed", failureReason, message }], skipped }`. `status` is `succeeded` (no failures, or an empty folder), `partial` (some failed) or `failed` (all failed). Unsupported files are not extracted; they appear in `skipped`.
+
+| failureReason       | Meaning                                                          |
+| ------------------- | ---------------------------------------------------------------- |
+| `CORRUPT`           | Not a valid PDF/DOCX, or damaged                                 |
+| `ENCRYPTED`         | Password-protected / encrypted (passwords are not supported)     |
+| `EMPTY_TEXT`        | No extractable text (blank file, scanned/image-only PDF; no OCR) |
+| `FILE_TOO_LARGE`    | Larger than `INGESTION_MAX_FILE_MB`; the file is not read        |
+| `UNREADABLE`        | The file could not be read (permissions, removed during the run) |
+| `EXTRACTION_FAILED` | Any other parser failure                                         |
+
+Known limitations: no OCR; no table, layout or header/footer fidelity; PDFs print page text only; no per-file timeout (a pathological PDF can hold the request open); text is not persisted yet; SharePoint is a later `DocumentSource` adapter. Tests use `node --experimental-vm-modules` (the `test` script sets it) because pdf.js loads its worker with a dynamic `import()`.
 
 ## Logging
 

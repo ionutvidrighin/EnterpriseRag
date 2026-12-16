@@ -1,12 +1,12 @@
-import { app } from './app';
+import { createApp } from './app';
 import { loadConfig } from './config';
 import { initDatabase } from './db';
 
 const config = loadConfig();
 
 initDatabase(config)
-  .then(() => {
-    app.listen(config.port, () => {
+  .then((dataSource) => {
+    createApp({ config, dataSource }).listen(config.port, () => {
       process.stdout.write(`Backend listening on port ${config.port}\n`);
     });
   })

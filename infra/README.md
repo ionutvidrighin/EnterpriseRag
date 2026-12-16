@@ -50,6 +50,14 @@ curl http://localhost:8081/api/health
 curl -X POST http://localhost:8081/api/chat -H "Content-Type: application/json" -d '{"query":"What is the policy?"}'
 ```
 
+## Documents mount
+
+The backend lists documents from a local folder (see `documents/README.md`). Compose mounts the repo-root `documents/` folder read-only at `/data/documents` (`DOCUMENTS_DIR` is fixed there by `docker-compose.yml`). Point it elsewhere with the Compose variable `DOCUMENTS_DIR_HOST` (shell or `infra/.env`; default `../documents`, relative to `infra/`). The backend runs as `USER node`, so the host files must be world-readable; on Docker Desktop the host path must be in a shared drive. Files are read per request: add or remove files without a rebuild or restart.
+
+```bash
+curl http://localhost:8081/api/admin/source-files
+```
+
 ## Exposure
 
 | Service    | Host port                | Notes                                                          |

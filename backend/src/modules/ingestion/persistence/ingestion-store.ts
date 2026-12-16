@@ -1,0 +1,45 @@
+import type { ExtractionItem } from '@enterprise-rag/shared';
+
+export type UpsertOutcome = 'created' | 'updated' | 'unchanged';
+
+export interface StoredDocumentInput {
+  /** The source file id (relative POSIX path). */
+  sourceDocumentId: string;
+  title: string;
+  path: string;
+  fileType: string;
+  sizeBytes: number;
+  lastModifiedAtSource: Date;
+  lastIngestedAt: Date;
+  contentText: string;
+  contentHash: string;
+}
+
+export type RunStatus = 'succeeded' | 'partial' | 'failed';
+
+export interface RunResult {
+  completedAt: Date;
+  status: RunStatus;
+  totalDocuments: number;
+  processedDocuments: number;
+  errorCount: number;
+  /** Stored in ingestion_runs.log (a data column, not application logging). */
+  log: {
+    items: ExtractionItem[];
+    skippedCount: number;
+    deactivatedDocuments: number;
+    note?: string;
+  };
+}
+
+/** Persistence boundary of the ingestion module; the PostgreSQL implementation is swapped for a fake in unit tests. */
+export interface IngestionStore {
+  /** Finds or creates the single local-folder data source row and returns its id. */
+  ensureSource(): Promise<string>;
+  /** Inserts an ingestion_runs row with status 'running' and returns its id. */
+  startRun(sourceDbId: string, startedAt: Date): Promise<string>;
+  upsertDocument(sourceDbId: string, doc: StoredDocumentInput): Promise<UpsertOutcome>;
+  /** Marks documents of the source that are not in `presentIds` as inactive; returns how many changed. */
+  deactivateMissing(sourceDbId: string, presentIds: string[]): Promise<number>;
+  finishRun(runId: string, result: RunResult): Promise<void>;
+}

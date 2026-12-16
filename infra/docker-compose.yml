@@ -21,6 +21,11 @@ services:
       dockerfile: infra/docker/backend.Dockerfile
     image: enterprise-rag-backend:${BACKEND_TAG:-0.1.0}
     env_file: ./env/.env.backend
+    environment:
+      # Fixed container path for the read-only documents mount below.
+      DOCUMENTS_DIR: /data/documents
+    volumes:
+      - ${DOCUMENTS_DIR_HOST:-../documents}:/data/documents:ro
     depends_on:
       postgres:
         condition: service_healthy

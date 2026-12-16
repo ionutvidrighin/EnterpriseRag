@@ -2,9 +2,16 @@ import type { AppModule, ModuleFactory } from '../module';
 import { IngestionController } from './ingestion-controller';
 import { createIngestionRoutes } from './ingestion-routes';
 import { IngestionService } from './ingestion-service';
+import { PostgresIngestionStore } from './persistence/postgres-ingestion-store';
 
 export const createIngestionModule: ModuleFactory = (ctx): AppModule => {
-  const controller = new IngestionController(new IngestionService(ctx));
+  const controller = new IngestionController(
+    new IngestionService(
+      ctx,
+      undefined,
+      ctx.dataSource ? new PostgresIngestionStore(ctx.dataSource) : undefined,
+    ),
+  );
   return {
     name: 'ingestion',
     router: createIngestionRoutes(controller),

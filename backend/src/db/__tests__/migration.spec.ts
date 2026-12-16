@@ -1,6 +1,7 @@
 import type { QueryRunner } from 'typeorm';
 import { migrations } from '../migrations';
 import { InitialSchema1765900000000 } from '../migrations/1765900000000-initial-schema';
+import { LocalFolderIngestion1766000000000 } from '../migrations/1766000000000-local-folder-ingestion';
 
 const run = async (dir: 'up' | 'down'): Promise<string[]> => {
   const sql: string[] = [];
@@ -22,7 +23,7 @@ const tables = [
 
 describe('initial schema migration', () => {
   it('is registered with a stable name', () => {
-    expect(migrations).toHaveLength(1);
+    expect(migrations).toHaveLength(2);
     expect(new migrations[0]().name).toBe('InitialSchema1765900000000');
   });
 
@@ -64,5 +65,43 @@ describe('initial schema migration', () => {
     const dropped = sql.map((s) => /DROP TABLE IF EXISTS (\w+)/.exec(s)?.[1]);
     expect(dropped).toEqual([...tables].reverse());
     expect(sql.join('\n')).not.toMatch(/DROP EXTENSION/);
+  });
+});
+
+const runLocal = async (dir: 'up' | 'down'): Promise<string[]> => {
+  const sql: string[] = [];
+  const qr = { query: jest.fn(async (q: string) => void sql.push(q)) } as unknown as QueryRunner;
+  await new LocalFolderIngestion1766000000000()[dir](qr);
+  return sql;
+};
+
+describe('local-folder ingestion migration', () => {
+  it('is registered second, after the initial schema', () => {
+    expect(new migrations[1]().name).toBe('LocalFolderIngestion1766000000000');
+  });
+
+  it('up allows local_folder, adds the content columns and a partial unique source index', async () => {
+    const all = (await runLocal('up')).join('\n');
+    expect(all).toMatch(/pg_constraint/);
+    expect(all).toMatch(/CHECK \(type IN \('sharepoint', 'local_folder'\)\)/);
+    expect(all).toMatch(/ADD COLUMN content_text TEXT, ADD COLUMN content_hash TEXT/);
+    expect(all).toMatch(/idx_dsc_local_folder[\s\S]*WHERE type = 'local_folder'/);
+    expect(all).not.toMatch(/NOT NULL/);
+  });
+
+  it('does not add a second unique index (idx_documents_source_doc already exists)', async () => {
+    expect((await runLocal('up')).join('\n')).not.toMatch(/ON documents/);
+  });
+
+  it('down removes dependent rows first, then restores the original schema', async () => {
+    const sql = await runLocal('down');
+    const all = sql.join('\n');
+    expect(sql.findIndex((s) => /DELETE FROM documents/.test(s))).toBeLessThan(
+      sql.findIndex((s) => /DELETE FROM data_source_configurations/.test(s)),
+    );
+    expect(all).toMatch(/DROP INDEX IF EXISTS idx_dsc_local_folder/);
+    expect(all).toMatch(/DROP COLUMN IF EXISTS content_hash, DROP COLUMN IF EXISTS content_text/);
+    expect(all).toMatch(/CHECK \(type = 'sharepoint'\)/);
+    expect(all).not.toMatch(/DROP TABLE/);
   });
 });

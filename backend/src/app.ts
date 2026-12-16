@@ -1,4 +1,5 @@
 import express from 'express';
+import type { DataSource } from 'typeorm';
 import { API_BASE_PATH } from '@enterprise-rag/shared';
 import { loadConfig } from './config';
 import type { AppConfig } from './config';
@@ -10,11 +11,13 @@ import { createRoutes } from './routes';
 export interface AppDependencies {
   config?: AppConfig;
   modules?: AppModule[];
+  /** Initialised DataSource handed to the modules (ingestion persists to it). */
+  dataSource?: DataSource;
 }
 
 export const createApp = (deps: AppDependencies = {}): express.Express => {
   const config = deps.config ?? loadConfig();
-  const modules = deps.modules ?? createModules({ config });
+  const modules = deps.modules ?? createModules({ config, dataSource: deps.dataSource });
   const app = express();
   app.use(express.json());
   app.use(API_BASE_PATH, createRoutes(modules));

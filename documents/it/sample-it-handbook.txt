@@ -1,0 +1,2 @@
+SAMPLE DEMO DOCUMENT - safe to delete
+This sample IT handbook explains how to reset a password and request new hardware through the service desk.
