@@ -89,7 +89,7 @@ Errors (architecture error shape): `404 SOURCE_NOT_FOUND` (folder missing), `503
 
 ## Fetching documents and extracting text
 
-`POST /api/admin/ingestion-runs` reads every file listed by the document source (see above) through `DocumentSource.readFile` and extracts normalised plain text. It runs synchronously and sequentially; one failing file never stops the run. Nothing is written to PostgreSQL and nothing is logged: the text lives in memory (`IngestionService.extractAll()` returns it in-process for chunking) and the HTTP response carries a summary.
+`POST /api/admin/ingestion-runs` reads every file listed by the document source (see above) through `DocumentSource.readFile` and extracts normalised plain text. It runs synchronously and sequentially; one failing file never stops the run. Nothing is logged. Each extracted file is stored in PostgreSQL: it is upserted into `documents` (`content_text`, `content_hash` = sha256 of the normalised text, `is_active`) under one `data_source_configurations` row of type `local_folder`, and every run is recorded in `ingestion_runs` (status `running` at start, then `succeeded`/`partial`/`failed` with counts and a per-file `log` JSONB). Per-file status is `created`, `updated` or `unchanged` (unchanged text is not rewritten); files that left the folder are marked `is_active = false`, never deleted. A database failure for one file is reported as `PERSISTENCE_FAILED` for that file only. The response carries the persisted run `id`. Migrations (including the additive `LocalFolderIngestion1766000000000`) run at backend startup. Without a database (unit tests) the service works in memory and reports status `extracted`.
 
 Supported types and libraries: PDF (`pdf-parse`), DOCX (`mammoth`, raw text), TXT and MD (UTF-8, or UTF-16LE with a BOM; Markdown is kept as-is). Normalisation: UTF-8, BOM removed, LF line endings, control characters removed (except newline and tab), trailing whitespace trimmed, 3+ newlines collapsed to 2.
 
@@ -110,7 +110,7 @@ Response (abridged): `{ id, source, mode, status, startedAt, completedAt, totalD
 | `UNREADABLE`        | The file could not be read (permissions, removed during the run) |
 | `EXTRACTION_FAILED` | Any other parser failure                                         |
 
-Known limitations: no OCR; no table, layout or header/footer fidelity; PDFs print page text only; no per-file timeout (a pathological PDF can hold the request open); text is not persisted yet; SharePoint is a later `DocumentSource` adapter. Tests use `node --experimental-vm-modules` (the `test` script sets it) because pdf.js loads its worker with a dynamic `import()`.
+Known limitations: no OCR; no table, layout or header/footer fidelity; PDFs print page text only; no per-file timeout (a pathological PDF can hold the request open); no chunking or embeddings yet (stories 2.3/2.4); SharePoint is a later `DocumentSource` adapter. Tests use `node --experimental-vm-modules` (the `test` script sets it) because pdf.js loads its worker with a dynamic `import()`.
 
 ## Logging
 
